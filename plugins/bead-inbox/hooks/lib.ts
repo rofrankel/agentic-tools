@@ -569,6 +569,45 @@ export const quickId = (stdout: string): string | undefined =>
     .filter(line => /^[A-Za-z0-9][\w.-]*-[\w.]+$/.test(line))
     .pop()
 
+// ---- typeable ids ----
+
+// QWERTY halves. Letters only, alternating hands, so a whole id types in
+// one rolling motion: "hdlwm" is right-left-right-left-right.
+export const LEFT_HAND = 'qwertasdfgzxcvb'
+export const RIGHT_HAND = 'yuiophjklnm'
+export const TYPEABLE_LENGTH = 5
+
+// `random` returns [0, 1), as Math.random does.
+export const typeableSuffix = (random: () => number, length = TYPEABLE_LENGTH): string => {
+  const pick = (from: string) => from[Math.min(from.length - 1, Math.floor(random() * from.length))] ?? from[0]
+  let hand = random() < 0.5 ? LEFT_HAND : RIGHT_HAND
+  let out = ''
+  for (let i = 0; i < length; i += 1) {
+    out += pick(hand)
+    hand = hand === LEFT_HAND ? RIGHT_HAND : LEFT_HAND
+  }
+
+  return out
+}
+
+const handOf = (letter: string) => (LEFT_HAND.includes(letter) ? 'L' : RIGHT_HAND.includes(letter) ? 'R' : undefined)
+
+export const isTypeable = (suffix: string): boolean => {
+  const hands = [...suffix.toLowerCase()].map(handOf)
+
+  return hands.length > 0 && hands.every((hand, i) => hand !== undefined && (i === 0 || hand !== hands[i - 1]))
+}
+
+// "proj-a7j" → "proj-". A child id ("proj-a7j.1") or one with no prefix
+// is left as bd made it.
+export const idPrefix = (id: string): string | undefined => {
+  const dash = id.lastIndexOf('-')
+
+  return dash > 0 && !id.includes('.') ? id.slice(0, dash + 1) : undefined
+}
+
+export const isAlreadyExists = (stderr: string): boolean => /already exists/i.test(stderr)
+
 // ---- bd reliability ----
 
 // bd waits on the database lock while another bd pulls, pushes or writes.
@@ -577,10 +616,12 @@ export const isLockError = (stderr: string): boolean => /\b(lock|locked|locking)
 // The exit code a timed-out bd run reads as, as timeout(1) uses.
 export const TIMED_OUT = 124
 
-// A timed-out create may still have landed, so it is never retried blindly.
+// A timed-out create or rename may still have landed, so it is never retried
+// blindly.
 export const createsSomething = (args: readonly string[]): boolean =>
   args[0] === 'q' ||
   args[0] === 'create' ||
+  args[0] === 'rename' ||
   (args[0] === 'gate' && args[1] === 'create') ||
   (args[0] === 'comments' && args[1] === 'add')
 

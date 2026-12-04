@@ -48,6 +48,9 @@ import {
   createdId,
   gateTarget,
   quickId,
+  idPrefix,
+  isAlreadyExists,
+  typeableSuffix,
   paneIdFor,
   parseBead,
 } from './lib'
@@ -101,6 +104,7 @@ type Settings = {
   snapshot: string[]
   snapshotForce: string[]
   onAnswered: string[]
+  typeableIds: boolean
 }
 
 const readSettings = (options: PluginOptions | undefined): Settings => {
@@ -123,6 +127,7 @@ const readSettings = (options: PluginOptions | undefined): Settings => {
     snapshot: splitCommandLine(text('snapshotCommand')),
     snapshotForce: splitCommandLine(text('snapshotForceArgs')),
     onAnswered: splitCommandLine(text('onAnsweredCommand')),
+    typeableIds: options?.typeableIds !== false,
   }
 }
 
@@ -503,6 +508,30 @@ const projectFor = async ($: Engine, blocks: string | undefined, asked: string |
   return cleanProject(asked) ?? cleanProject(sessionFolder)
 }
 
+// Swaps bd's id for one that is easy to type (letters, alternating hands),
+// trying a few in case one is taken. Any other failure keeps bd's id, unless
+// the rename landed after all (a timeout).
+const retype = async ($: Engine, id: string): Promise<string> => {
+  const prefix = settings.typeableIds ? idPrefix(id) : undefined
+  if (!prefix) {
+    return id
+  }
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    const candidate = `${prefix}${typeableSuffix(Math.random)}`
+    const renamed = await bd($, ['rename', id, candidate])
+    if (renamed.exitCode === 0) {
+      return candidate
+    }
+    if (!isAlreadyExists(renamed.stderr)) {
+      const landed = await bd($, ['show', candidate, '--json'])
+
+      return landed.exitCode === 0 ? candidate : id
+    }
+  }
+
+  return id
+}
+
 const fileGate = async (
   $: Engine,
   kind: AttnKind,
@@ -524,7 +553,7 @@ const fileGate = async (
     if (!quick) {
       return { error: `bd q printed no id: ${truncate(q.stdout.trim(), 200)}` }
     }
-    target = quick
+    target = await retype($, quick)
   }
   const reason = [details.trim(), source ? `Asked by: ${source}` : ''].filter(Boolean).join('\n\n')
 
@@ -555,10 +584,11 @@ const fileGate = async (
   if (created.exitCode !== 0) {
     return { error: created.stderr.trim() || 'bd gate create failed' }
   }
-  const id = createdId(created.stdout)
-  if (!id) {
+  const madeId = createdId(created.stdout)
+  if (!madeId) {
     return { error: `the gate may have been created, but bd printed no id (check /inbox before retrying): ${truncate(created.stdout.trim(), 200)}` }
   }
+  const id = await retype($, madeId)
   await bd($, ['label', 'add', id, labels])
 
   return { id, blocks: target, isGate: true }

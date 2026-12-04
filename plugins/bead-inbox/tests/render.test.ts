@@ -45,9 +45,12 @@ const ask = (fields: Record<string, string>) => ({ tool: 'mcp__bead-inbox__ask_h
 const { setTimeout: wait } = globalThis as unknown as { setTimeout: (fn: unknown, ms: number) => void }
 const settled = () => new Promise(done => wait(done, 20))
 
+// These check labels, not ids: bd's own ids are kept.
+const PLAIN_IDS = { options: { typeableIds: false } }
+
 const labelCall = (calls: string[][]) => calls.find(one => one[0] === 'label' && one[1] === 'add')
 
-test('a filed question takes the project the agent names', async ($, on) => {
+test('a filed question takes the project the agent names', PLAIN_IDS, async ($, on) => {
   const calls = fakeBd(on as never, [])
   await $.tool.call(ask({ question: 'Which port?', project: 'Billing API' }))
 
@@ -56,7 +59,7 @@ test('a filed question takes the project the agent names', async ($, on) => {
   await settled()
 })
 
-test("the blocked bead's project wins over the one the agent names", async ($, on) => {
+test("the blocked bead's project wins over the one the agent names", PLAIN_IDS, async ($, on) => {
   const calls = fakeBd(on as never, [], { 'work-1': ['project:api'] })
   await $.tool.call(ask({ question: 'Which port?', blocks: 'work-1', project: 'web' }))
 
@@ -64,7 +67,7 @@ test("the blocked bead's project wins over the one the agent names", async ($, o
   await settled()
 })
 
-test('the same question from a second project is filed, from the same project is not', async ($, on) => {
+test('the same question from a second project is filed, from the same project is not', PLAIN_IDS, async ($, on) => {
   const calls = fakeBd(on as never, [bead('p-1', 'Merge to main?', ['project:api'])])
   const again = await $.tool.call(ask({ question: 'Merge to main?', project: 'api' }))
 
