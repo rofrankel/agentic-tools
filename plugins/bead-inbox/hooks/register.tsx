@@ -61,6 +61,9 @@ const PANE = 'bead-inbox'
 const HELP_PANE = 'bead-inbox-help'
 const TOOL = 'ask_human'
 const TOOL_ID = 'mcp__bead-inbox__ask_human'
+const CREATE_TOOL = 'create_bead'
+const CREATE_TOOL_ID = 'mcp__bead-inbox__create_bead'
+const CREATE_GUIDANCE = `Create beads with the ${CREATE_TOOL_ID} tool instead of \`bd create\` or \`bd q\`: it makes the same bead with an id that is quick for the human to type.`
 const FEEDBACK_LABEL = 'human-feedback'
 const BAND_ROWS = 3
 const DISMISSED = 'Dismissed by the human without an answer; use your judgment.'
@@ -81,16 +84,27 @@ const loading = atom({ plugin: 'bead-inbox', key: 'loading' } as const, [])
 const filter = atom({ plugin: 'bead-inbox', key: 'filter' } as const, {})
 const notSaved = atom({ plugin: 'bead-inbox', key: 'notSaved' } as const, {})
 
-const GUIDANCE = `Human attention inbox (bead-inbox plugin): whenever you need a decision, approval, answer, review or feedback from the human, call the ${TOOL_ID} tool instead of only writing the question in prose. Prose questions scroll out of sight during long autonomous runs; the tool puts them in a persistent inbox the human sees. Call it once per distinct question and never retry a call that returned a result. Pass \`blocks\` with the bead the question concerns when there is one, and \`project\` when the work belongs to a project other than the session's folder. Decisions, approvals and questions become a beads human gate blocking that bead: do not wait, carry on with other ready work; the answer arrives as the gate's close reason and as a comment on the blocked bead. Review and feedback block nothing: they label the bead attn:review or attn:feedback. When the human responds, their notes are a comment on the bead and it carries the ${FEEDBACK_LABEL} label (reopened if it was closed): address the notes, then remove that label (\`bd label remove <id> ${FEEDBACK_LABEL}\`). Check \`bd list --label ${FEEDBACK_LABEL}\` for feedback still to address. When relaying a subagent's questions, file each one with the tool unless the subagent already did.`
+const GUIDANCE = `Human attention inbox (bead-inbox plugin): whenever you need a decision, approval, answer, review or feedback from the human, call the ${TOOL_ID} tool instead of only writing the question in prose. Prose questions scroll out of sight during long autonomous runs; the tool puts them in a persistent inbox the human sees. Call it once per distinct question and never retry a call that returned a result. Pass \`blocks\` with the bead the question concerns when there is one, and \`project\` when the work belongs to a project other than the session's folder. Decisions, approvals and questions become a beads human gate blocking that bead: do not wait, carry on with other ready work; the answer arrives as the gate's close reason and as a comment on the blocked bead. Review and feedback block nothing: they label the bead attn:review or attn:feedback. When the human responds, their notes are a comment on the bead and it carries the ${FEEDBACK_LABEL} label (reopened if it was closed): address the notes, then remove that label (\`bd label remove <id> ${FEEDBACK_LABEL}\`). Check \`bd list --label ${FEEDBACK_LABEL}\` for feedback still to address. When relaying a subagent's questions, file each one with the tool unless the subagent already did. ${CREATE_GUIDANCE}`
 
 const SUBAGENT_GUIDANCE = `
 
 ---
-If you need a decision, approval, answer, review or feedback from the human, call the ${TOOL_ID} tool (one call per question, never retried, with your options and recommendation in \`details\`, and \`blocks\` set to the bead your task is on if you know it), then finish whatever work does not depend on the answer. A bead labelled ${FEEDBACK_LABEL} has human notes in its comments: address them, then remove that label.`
+If you need a decision, approval, answer, review or feedback from the human, call the ${TOOL_ID} tool (one call per question, never retried, with your options and recommendation in \`details\`, and \`blocks\` set to the bead your task is on if you know it), then finish whatever work does not depend on the answer. A bead labelled ${FEEDBACK_LABEL} has human notes in its comments: address them, then remove that label. ${CREATE_GUIDANCE}`
 
 const EXTRACT_SYSTEM = `You read a report a coding subagent handed back to its manager and list every point where it needs a HUMAN to act: a decision, an approval, a question only the human can answer, a review, or feedback. Ignore rhetorical questions, questions the report answers itself, and routine next steps the manager can decide alone. Reply with a JSON array only, no prose: [{"kind":"decision|approval|question|review|feedback","question":"one line","details":"the context, options and any recommendation, in the report's words"}]. Reply [] when there is nothing.`
 
 type Engine = EngineInterface
+type CreateInput = {
+  title?: string
+  description?: string
+  type?: string
+  priority?: string | number
+  labels?: string[]
+  deps?: string[]
+  parent?: string
+  assignee?: string
+  args?: string[]
+}
 type AskInput = { kind?: string; question?: string; details?: string; blocks?: string; project?: string }
 
 type Settings = {
@@ -532,6 +546,79 @@ const retype = async ($: Engine, id: string): Promise<string> => {
   return id
 }
 
+// The database's id prefix ("ait-"), read once; unknown when bd can't say.
+let prefixCache: string | undefined
+const issuePrefix = async ($: Engine): Promise<string | undefined> => {
+  if (prefixCache === undefined) {
+    const got = await bd($, ['config', 'get', 'issue_prefix'])
+    const line = got.stdout.split(/\r?\n/).map(one => one.trim()).filter(Boolean).pop()
+    if (got.exitCode === 0 && line && /^[A-Za-z0-9][\w-]*$/.test(line)) {
+      prefixCache = `${line.replace(/-+$/, '')}-`
+    }
+  }
+
+  return prefixCache
+}
+
+const strings = (value: unknown): string[] =>
+  Array.isArray(value) ? value.filter((one): one is string => typeof one === 'string' && one.trim() !== '') : []
+
+// bd create, with a typeable id when it can choose one: not for a child
+// (bd numbers those), nor when the caller passed its own --id. A taken id
+// is tried again with another; bd writes nothing when it refuses one.
+const createBead = async ($: Engine, input: CreateInput): Promise<{ id: string } | { error: string }> => {
+  const title = input.title?.replace(/\s+/g, ' ').trim()
+  if (!title) {
+    return { error: 'a bead needs a title' }
+  }
+  const description = input.description?.trim() ?? ''
+  const extra = strings(input.args)
+  const labels = strings(input.labels)
+  const deps = strings(input.deps)
+  const flag = (name: string, value: string | number | undefined) =>
+    value === undefined || String(value).trim() === '' ? [] : [name, String(value).trim()]
+  const args = [
+    'create', title,
+    ...flag('--type', input.type),
+    ...flag('--priority', input.priority),
+    ...flag('--parent', input.parent),
+    ...flag('--assignee', input.assignee),
+    ...(labels.length > 0 ? ['--labels', labels.join(',')] : []),
+    ...(deps.length > 0 ? ['--deps', deps.join(',')] : []),
+    ...(description ? ['--body-file', '-'] : []),
+    ...extra,
+    '--silent',
+  ]
+  const run = (more: string[]) => bd($, [...args, ...more], description || undefined)
+  const failed = (result: RunResult) => ({ error: result.stderr.trim() || 'bd create failed' })
+
+  const prefix = settings.typeableIds && !input.parent?.trim() && !extra.some(one => one === '--id' || one.startsWith('--id='))
+    ? await issuePrefix($)
+    : undefined
+  if (prefix) {
+    for (let attempt = 0; attempt < 4; attempt += 1) {
+      const candidate = `${prefix}${typeableSuffix(Math.random)}`
+      const made = await run(['--id', candidate])
+      if (made.exitCode === 0) {
+        return { id: quickId(made.stdout) ?? candidate }
+      }
+      if (!isAlreadyExists(made.stderr)) {
+        // A timeout may have created it all the same.
+        const landed = await bd($, ['show', candidate, '--json'])
+
+        return landed.exitCode === 0 ? { id: candidate } : failed(made)
+      }
+    }
+  }
+  const made = await run([])
+  if (made.exitCode !== 0) {
+    return failed(made)
+  }
+  const id = quickId(made.stdout)
+
+  return id ? { id } : { error: `bd create printed no id: ${truncate(made.stdout.trim(), 200)}` }
+}
+
 const fileGate = async (
   $: Engine,
   kind: AttnKind,
@@ -545,15 +632,11 @@ const fileGate = async (
   const labels = [`attn:${kind}`, ...tag].join(',')
   let target = blocks?.trim()
   if (!target) {
-    const q = await bd($, ['q', `Follow up: ${truncate(question, 100)}`, ...tag.flatMap(one => ['--labels', one])])
-    if (q.exitCode !== 0) {
-      return { error: q.stderr.trim() || 'bd q failed' }
+    const made = await createBead($, { title: `Follow up: ${truncate(question, 100)}`, labels: tag })
+    if ('error' in made) {
+      return made
     }
-    const quick = quickId(q.stdout)
-    if (!quick) {
-      return { error: `bd q printed no id: ${truncate(q.stdout.trim(), 200)}` }
-    }
-    target = await retype($, quick)
+    target = made.id
   }
   const reason = [details.trim(), source ? `Asked by: ${source}` : ''].filter(Boolean).join('\n\n')
 
@@ -1005,6 +1088,26 @@ export const register: Register = (on, options) => {
         required: ['kind', 'question'],
       },
     })
+    await $.tool.register({
+      name: CREATE_TOOL,
+      description:
+        'Create a beads issue, as `bd create` does, with an id that is quick for the human to type. Use it instead of `bd create` or `bd q`. Returns the new id.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          title: { type: 'string', description: 'The title in one line' },
+          description: { type: 'string', description: 'The description (any length, newlines kept)' },
+          type: { type: 'string', description: 'bug, feature, task, epic, chore, decision, spike, story or milestone (bd defaults to task)' },
+          priority: { type: 'string', description: '0-4 or P0-P4, 0 highest (bd defaults to 2)' },
+          labels: { type: 'array', items: { type: 'string' } },
+          deps: { type: 'array', items: { type: 'string' }, description: "As bd create --deps takes them: 'id', 'blocks:id', 'discovered-from:id', ..." },
+          parent: { type: 'string', description: 'Parent bead id for a child (bd numbers child ids itself)' },
+          assignee: { type: 'string' },
+          args: { type: 'array', items: { type: 'string' }, description: 'Any other bd create flags, one argument per item, e.g. ["--acceptance", "Tests pass"]' },
+        },
+        required: ['title'],
+      },
+    })
     for (const command of [
       { name: 'inbox', description: 'Show beads that need your attention', argumentHint: '[kind] [project:<name>]' },
       { name: 'inbox-list', description: 'List the inbox as text, with details', argumentHint: '[kind|project]' },
@@ -1046,6 +1149,14 @@ export const register: Register = (on, options) => {
 
     return started
   })
+
+  on('tool.call', { tool: CREATE_TOOL_ID }, async ($, e) => {
+    const made = await createBead($, e as unknown as CreateInput)
+
+    return 'error' in made ? { deny: `Could not create the bead: ${made.error}` } : { result: `Created ${made.id}.` }
+  }).catch(() => ({
+    deny: 'create_bead hit an internal error. The bead may already exist: check `bd list` before trying again.',
+  }))
 
   on('tool.call', { tool: 'mcp__bead-inbox__ask_human' }, async ($, e) => {
     const input = e as unknown as AskInput & { agentId?: string }

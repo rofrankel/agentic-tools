@@ -29,7 +29,7 @@ const fakeBd = (on: never, rows: Row[], shown: Record<string, string[]> = {}) =>
     if (args[0] === 'gate') {
       return answer('{"id":"new-gate"}')
     }
-    if (args[0] === 'q') {
+    if (args[0] === 'create') {
       return answer('new-bead\n')
     }
 
@@ -54,7 +54,7 @@ test('a filed question takes the project the agent names', PLAIN_IDS, async ($, 
   const calls = fakeBd(on as never, [])
   await $.tool.call(ask({ question: 'Which port?', project: 'Billing API' }))
 
-  expect(calls.find(one => one[0] === 'q')).toContain('project:billing-api')
+  expect(calls.find(one => one[0] === 'create')).toContain('project:billing-api')
   expect(labelCall(calls)).toEqual(['label', 'add', 'new-gate', 'attn:decision,project:billing-api'])
   await settled()
 })

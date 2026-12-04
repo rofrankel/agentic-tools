@@ -64,10 +64,12 @@ Commands sent from claude.ai or the mobile app through Remote Control (`/rc`) ru
 
 The plugin registers an `ask_human` tool and tells the manager and every subagent to use it instead of asking in prose.
 
+It also registers a `create_bead` tool and tells agents to use it instead of `bd create` or `bd q`. It runs `bd create` with the same fields (title, description, type, priority, labels, deps, parent, assignee, and any other flags in `args`) and gives the bead a typeable id such as `ait-hdlwm`, chosen up front with `--id`, so it costs no extra write. A child bead (`parent`) keeps the id bd numbers for it, and a caller's own `--id` is kept. Beads made with `bd create` directly keep bd's ids.
+
 - **Decision, approval or question:** creates a beads human gate labelled `attn:<kind>`. The gate blocks the bead in question, or a new "Follow up: ..." bead if none is given. The agent moves on to other ready work.
 - **Review or feedback:** blocks nothing. The work bead itself is labelled `attn:review` or `attn:feedback`, with the request added as a comment.
 - **Project:** each item is labelled `project:<name>`: the project of the bead it concerns if that bead has one, else the `project` the agent passed, else the name of the session's folder.
-- **Typeable ids:** each gate and "Follow up" bead it files is renamed (`bd rename`) to five letters that alternate hands on a QWERTY keyboard, such as `ait-hdlwm`, so `/answer hdlwm` types in one rolling motion. A taken id is tried again with another; if the rename fails otherwise, bd's own id is kept. Beads made outside the plugin keep their ids. Turn it off in `/config`.
+- **Typeable ids:** each "Follow up" bead it files is created with, and each gate renamed (`bd gate create` has no `--id`) to, five letters that alternate hands on a QWERTY keyboard, such as `ait-hdlwm`, so `/answer hdlwm` types in one rolling motion. A taken id is tried again with another; if the rename fails otherwise, bd's own id is kept. Beads made outside the plugin keep their ids. Turn it off in `/config`.
 - **Retries:** a repeated question from the same project is matched to the item already filed, so it isn't filed twice.
 - **Backup:** when a subagent finishes with questions written in prose, a model (Sonnet by default) extracts them and files them, marked "(auto-extracted)". A report that says `User questions: none` is skipped. If your agents file their own questions with `ask_human`, turn the backup off in `/config` to avoid duplicates.
 
@@ -101,7 +103,7 @@ Set these in `/config`. Each defaults to the behaviour described above.
 | Read bd only when the beads store changed | on | The store-signature check before each poll |
 | Snapshot command | empty | A command that prints `{"gates": [...], "attn": [...], "error"?: "...", "started"?: <epoch seconds>}` in place of the plugin's two `bd list` calls, for setups where several sessions share one database and a cheaper shared reader exists. `gates` is what `bd list --type gate --status open --json --limit 0` prints, `attn` the `attn:*`-labelled list, `started` when the reads behind it began. Writes still go through `bd` |
 | Snapshot force arguments | empty | Added to the snapshot command after the plugin's own writes, so the reader skips its cache |
-| Typeable ids for filed items | on | Rename the gates and follow-up beads the plugin files to five letters alternating hands (`ait-hdlwm`). Off: keep bd's ids |
+| Typeable ids for filed items | on | Give the gates, follow-up beads and `create_bead` beads the plugin makes five letters alternating hands (`ait-hdlwm`). Off: keep bd's ids |
 | On-answered command | empty | Run after every saved answer (not awaited, 30s timeout, exit code ignored), with `--id <answered id>` appended, and `--blocks <bead id>` when the answer unblocked a bead, so a dispatcher can act at once. Runs in background sessions too |
 
 ## Development

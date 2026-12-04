@@ -1,6 +1,6 @@
 {
   "name": "bead-inbox",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Shows beads human gates (decisions, approvals, questions, reviews, feedback) waiting on you, and lets you answer them without spending model tokens",
   "author": { "name": "Richard Frankel" },
   "homepage": "https://github.com/rofrankel/agentic-tools/tree/main/plugins/bead-inbox",
@@ -55,7 +55,7 @@
     "typeableIds": {
       "type": "boolean",
       "title": "Typeable ids for filed items",
-      "description": "Rename the gates and follow-up beads the plugin files to five letters that alternate hands on a QWERTY keyboard (e.g. ait-hdlwm), so they are quick to type in /answer. Off: keep bd's ids.",
+      "description": "Give the gates, follow-up beads and create_bead beads the plugin makes five letters that alternate hands on a QWERTY keyboard (e.g. ait-hdlwm), so they are quick to type in /answer. Off: keep bd's ids.",
       "default": true
     },
     "onAnsweredCommand": {
